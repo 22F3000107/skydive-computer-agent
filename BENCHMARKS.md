@@ -1,0 +1,164 @@
+# Benchmarks and Evaluation
+
+## 1. Evaluation Environment
+
+| Component | Configuration |
+|---|---|
+| Device | MacBook Air |
+| Processor | Apple M1 |
+| Unified Memory | 8 GB |
+| Architecture | ARM64 |
+| Operating System | macOS |
+| Python | 3.12.10 |
+| LLM Runtime | Ollama 0.40.25 |
+| LLM | Qwen 2.5 1.5B |
+| Speech Recognition | whisper.cpp |
+| Speech Model | Whisper base.en |
+| Screen Resolution | 1920 × 1080 |
+
+All measurements were collected locally on the above machine. Results are preliminary and may vary with system load, model warm-up, and input conditions.
+
+## 2. Screen Capture and Change Detection
+
+The screen observer captures frames and uses downsampling, grayscale conversion, and frame-difference analysis to identify significant visual changes.
+
+| Measurement | Observed Result |
+|---|---:|
+| Screen resolution | 1920 × 1080 |
+| Static observer test duration | Approximately 12 seconds |
+| Frames captured in static test | 59 |
+| Changed frames in static test | 1 |
+| Approximate capture rate | 4.92 FPS |
+| Frames captured in interactive test | 59 |
+| Changed frames in interactive test | 17 |
+| Last observed change score | 7.372 |
+| Frame publication time | 0.278 ms |
+
+The frame publication measurement represents the time observed for publishing a frame to the latest-frame mailbox. It is not the complete screen-capture or perception latency.
+
+## 3. Speech Recognition
+
+Speech recognition is performed locally using whisper.cpp and the Whisper base.en model.
+
+| Measurement | Observed Result |
+|---|---:|
+| First transcription test | 22.178 seconds |
+| Subsequent warmed transcription test | 1.004 seconds |
+
+The first run includes model loading and initialization overhead. The subsequent result is one warmed-run observation, not a guaranteed transcription latency.
+
+A live voice test successfully transcribed an instruction to open Google Chrome and search for a Python tutorial.
+
+Speech recognition is currently performed on completed utterances rather than continuously streaming partial transcripts.
+
+## 4. Visual Verification
+
+After an approved action, the prototype captures another screenshot and checks whether a significant visual change occurred.
+
+| Test | Observed Result |
+|---|---:|
+| Standalone verification test | 2,137.06 ms |
+| Integrated verification test | 161.17 ms |
+| Subsequent integrated verification test | 271.54 ms |
+
+These are individual observations from different test conditions. The verification loop polls for a screen change, so the elapsed time depends on when the change occurs and when the next observation is made.
+
+**Important:** Detecting a visual change does not establish that the requested task was completed correctly. The current verifier does not semantically understand the screen.
+
+## 5. Voice Interruption Test
+
+A live test evaluated whether a spoken cancellation command could invalidate an existing execution plan.
+
+Test scenario:
+
+1. The agent generated a plan to open Google Chrome and search for Python tutorials.
+2. The user approved the plan.
+3. The microphone listener remained active during execution.
+4. The user spoke: "cancel the current task."
+5. Whisper transcribed the cancellation command.
+6. The intent version was incremented, marking the original plan as outdated.
+7. The first action completed, but the subsequent search action was stopped.
+
+**Observed outcome:** Voice-triggered cancellation successfully prevented the remaining action in the plan from executing.
+
+Limitations observed during testing:
+
+- An initial utterance was incorrectly transcribed as "Thank you."
+- A later cancellation utterance was correctly recognized.
+- The bounded transcription queue dropped an additional utterance when full.
+- An action already launched may complete; the prototype cannot undo it.
+
+This demonstrates interruption handling, not guaranteed cancellation of every action at any point in time.
+
+## 6. Intent Supersession and Stale-Action Protection
+
+The prototype uses versioned intent state.
+
+- Each new instruction increments the intent version.
+- Results from outdated model requests are discarded.
+- The executor checks whether the plan is still current before starting each action.
+- When a newer instruction arrives, remaining actions from the previous plan are stopped.
+
+Automated tests cover stale inference rejection and stopping execution between actions.
+
+The live voice cancellation test additionally demonstrates this behavior with microphone input.
+
+## 7. Automated Tests
+
+The project includes unit tests for:
+
+- Frame-change detection
+- Voice activity detection and intent state
+- Structured action parsing
+- Dry-run execution and approval requirements
+- Intent interruption
+- Stale-action protection
+
+The recorded test-suite result during development was **20 tests passed**. Re-run the suite before final submission to confirm the current result.
+
+## 8. Sequential Baseline Comparison
+
+A controlled comparison against a traditional sequential screenshot → model inference → action workflow has not yet been completed.
+
+No speedup or latency improvement is claimed.
+
+A fair comparison should use:
+
+- The same machine and model.
+- The same task and initial screen state.
+- Equivalent screenshot and instruction inputs.
+- Repeated runs after model warm-up.
+- End-to-end time from instruction availability to action completion.
+- Separate reporting of model inference, transcription, and execution time.
+
+This section will be updated when a comparable baseline has been measured.
+
+## 9. Current Evaluation Summary
+
+The prototype demonstrates:
+
+- Concurrent screen and microphone input.
+- Basic visual-change detection.
+- Local voice transcription.
+- Local LLM-based intent interpretation.
+- Structured and allowlisted action proposals.
+- Explicit human approval before execution.
+- Basic macOS browser launch and Google search actions.
+- Visual-change verification after execution.
+- Rejection of stale model responses.
+- Voice-triggered cancellation of remaining actions.
+
+The current implementation is an early-stage, local-first prototype. It does not yet provide general-purpose desktop control, semantic UI understanding, reliable coordinate grounding, or verified task completion.
+
+## 10. Future Benchmarking Work
+
+Further evaluation should measure:
+
+- End-to-end instruction-to-action latency.
+- Repeated warmed-up speech-recognition latency.
+- LLM inference latency through the actual application client.
+- Screen observation rate under different workloads.
+- Voice interruption recognition and cancellation latency.
+- Queue overflow and dropped-utterance rates.
+- Success rate across a fixed set of repeatable tasks.
+- Sequential versus concurrent pipeline performance.
