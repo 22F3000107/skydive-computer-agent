@@ -116,22 +116,73 @@ The project includes unit tests for:
 
 The recorded test-suite result during development was **20 tests passed**. Re-run the suite before final submission to confirm the current result.
 
-## 8. Sequential Baseline Comparison
+## 8. Controlled Synthetic Frame-Pipeline Comparison
 
-A controlled comparison against a traditional sequential screenshot → model inference → action workflow has not yet been completed.
+A repeated controlled experiment compared a sequential frame-processing pipeline
+with a concurrent latest-frame-wins pipeline.
 
-No speedup or latency improvement is claimed.
+### Experimental setup
 
-A fair comparison should use:
+| Parameter | Configuration |
+|---|---:|
+| Trials | 5 |
+| Capture window per trial | 10 seconds |
+| Target producer rate | 30 FPS |
+| Simulated processing delay | 500 ms per frame |
+| Input | Synthetic frames |
+| Mailbox | Single-slot latest-frame-wins |
 
-- The same machine and model.
-- The same task and initial screen state.
-- Equivalent screenshot and instruction inputs.
-- Repeated runs after model warm-up.
-- End-to-end time from instruction availability to action completion.
-- Separate reporting of model inference, transcription, and execution time.
+The sequential pipeline captures a frame and processes it before capturing
+the next one. The concurrent pipeline captures independently while a consumer
+processes the newest available frame. Intermediate outdated frames are skipped.
 
-This section will be updated when a comparable baseline has been measured.
+### Aggregate results
+
+| Measurement | Sequential | Concurrent latest-frame |
+|---|---:|---:|
+| Capture FPS (median) | 2.00 | 30.00 |
+| Capture FPS (range) | 2.00–2.00 | 29.99–30.00 |
+| Processing FPS (median) | 2.00 | 2.00 |
+| Processing FPS (range) | 2.00–2.00 | 1.98–2.00 |
+| Frames captured per trial | 20 | 300 |
+| Frames processed per trial | 20 | 21 |
+| Frames skipped per trial | 0 | 279 |
+
+### Frame-age observations
+
+| Concurrent pipeline measurement | Median across trials | Range |
+|---|---:|---:|
+| Processing-start age P50 | 5.08 ms | 2.54–18.86 ms |
+| Processing-start age P95 | 14.74 ms | 8.24–103.05 ms |
+| Completion age P50 | 505.73 ms | 502.92–519.51 ms |
+| Completion age P95 | 515.94 ms | 509.35–604.04 ms |
+
+### Interpretation
+
+The concurrent pipeline sustained approximately 30 FPS capture while
+processing remained close to 2 FPS, consistent with the simulated 500 ms
+processing time.
+
+It captured approximately 15 times as many frames as the sequential pipeline
+during the capture window. Rather than building a backlog, it skipped
+intermediate frames and retained the latest available frame.
+
+The processing throughput did not increase. The experiment demonstrates
+independent capture and latest-frame freshness behavior, not faster model
+inference or end-to-end task completion.
+
+The processing-start age varied between trials, including a higher P95
+observation of 103.05 ms. These variations are retained rather than omitted.
+
+**Limitations:** This experiment uses synthetic frames and a simulated
+processing delay. It does not measure real screen-capture performance,
+Whisper transcription, LLM inference, action execution, or end-to-end
+instruction latency. It is not a full comparison against a traditional
+sequential screenshot-to-model-to-action agent.
+
+Raw measurements are saved in
+`benchmarks/latest_frame_results.json`. The benchmark implementation is
+`benchmarks/compare_frame_pipelines.py`.
 
 ## 9. Current Evaluation Summary
 
@@ -161,4 +212,5 @@ Further evaluation should measure:
 - Voice interruption recognition and cancellation latency.
 - Queue overflow and dropped-utterance rates.
 - Success rate across a fixed set of repeatable tasks.
-- Sequential versus concurrent pipeline performance.
+- Real screen-capture throughput under different workloads.
+- End-to-end comparison of sequential and concurrent AI-agent workflows using identical tasks and inputs.
