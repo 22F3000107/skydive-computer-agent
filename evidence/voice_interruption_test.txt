@@ -1,0 +1,43 @@
+SkyDive: Voice-triggered interruption demo
+
+[STEP 1] Preparing initial instruction...
+
+[STEP 2] Proposed actions:
+1. open_application: Google Chrome
+2. search: Python tutorials
+
+Approve these actions? Type YES: YES
+
+[STEP 3] Starting microphone and execution.
+Speak clearly and say: Cancel the current task.
+The first action may already complete; the next should be stopped.
+[VOICE] Microphone listener started.
+[VOICE] Say: Cancel the current task.
+[DEMO] Waiting before action: open_application
+
+[VOICE] Speech detected (RMS=0.3490)
+[VOICE] Utterance queued for transcription.
+[WHISPER] Transcribing locally...
+
+[VOICE] Speech detected (RMS=1.2729)
+[TRANSCRIPT] Thank you.
+[VOICE] Not an explicit cancellation command; ignored.
+[VOICE] Utterance queued for transcription.
+[WHISPER] Transcribing locally...
+[TRANSCRIPT] cancel the current task.
+[INTERRUPT] Cancellation recognized. Intent version: 2
+
+[INTERRUPT] Old execution plan marked as outdated.
+
+[VOICE] Speech detected (RMS=0.0194)
+[VOICE] Utterance queued for transcription.
+
+[VOICE] Speech detected (RMS=0.0368)
+[VOICE] Transcription queue full; utterance dropped.
+
+--- Execution results ---
+[SUCCESS] Opened Google Chrome.
+[STOPPED/FAILED] Execution stopped: instruction became outdated.
+
+[RESULT] Original plan was superseded by voice input.
+[OK] Voice interruption demo finished.
