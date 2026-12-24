@@ -50,7 +50,7 @@ async def capture_utterances(
 
     vad = VoiceActivityDetector(
         threshold=VAD_THRESHOLD,
-        silence_chunks_to_end=3,
+        silence_chunks_to_end=6,
         min_speech_chunks=2,
     )
 
