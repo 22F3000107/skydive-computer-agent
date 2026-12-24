@@ -1,4 +1,4 @@
-"""Demonstrate voice-triggered cancellation of an executing action plan."""
+"""Live voice-triggered cancellation and replacement demo."""
 
 from __future__ import annotations
 
@@ -12,6 +12,10 @@ import numpy as np
 from app.audio.audio_capture import microphone_chunks
 from app.audio.vad import VoiceActivityDetector
 from app.execution.action_executor import ActionExecutor
+from app.execution.replacement_orchestrator import (
+    InstructionEvent,
+    run_replacement_loop,
+)
 from app.intelligence.intent_state import IntentState
 from app.intelligence.intent_engine import IntentEngine
 from app.intelligence.ollama_client import OllamaClient
@@ -24,13 +28,13 @@ VAD_THRESHOLD = 0.015
 
 
 def is_cancellation_command(text: str) -> bool:
-    """Accept explicit cancellation phrases, not arbitrary speech."""
+    """Recognize explicit cancellation phrases."""
     pattern = r"\b(cancel|stop|abort|interrupt)\b|never\s+mind|nevermind"
     return bool(re.search(pattern, text.lower()))
 
 
 class SlowDemoExecutor(ActionExecutor):
-    """Adds a delay before each action for interruption testing."""
+    """Add a delay so voice instructions can arrive during execution."""
 
     def _execute_action(self, action, *args, **kwargs):
         print(f"[DEMO] Waiting before action: {action.type}")
@@ -42,7 +46,7 @@ async def capture_utterances(
     audio_queue: asyncio.Queue,
     stop_event: asyncio.Event,
 ):
-    """Keep processing microphone chunks while transcription runs."""
+    """Capture microphone audio continuously."""
 
     vad = VoiceActivityDetector(
         threshold=VAD_THRESHOLD,
@@ -55,7 +59,7 @@ async def capture_utterances(
     max_chunks = int(15 / CHUNK_SECONDS)
 
     print("[VOICE] Microphone listener started.")
-    print("[VOICE] Say: Cancel the current task.")
+    print("[VOICE] You can say a new instruction or say 'cancel the current task'.")
 
     try:
         async for chunk in microphone_chunks(
@@ -87,7 +91,7 @@ async def capture_utterances(
                         audio_queue.put_nowait(audio)
                         print("[VOICE] Utterance queued for transcription.")
                     except asyncio.QueueFull:
-                        print("[VOICE] Transcription queue full; utterance dropped.")
+                        print("[VOICE] Queue full; utterance dropped.")
 
                 utterance_chunks = []
                 pre_roll.clear()
@@ -102,10 +106,10 @@ async def transcription_worker(
     audio_queue: asyncio.Queue,
     transcriber: WhisperCppTranscriber,
     state: IntentState,
-    interrupt_event: asyncio.Event,
+    instruction_queue: asyncio.Queue,
     stop_event: asyncio.Event,
 ):
-    """Transcribe queued audio without blocking microphone capture."""
+    """Transcribe speech and publish cancellation or replacement events."""
 
     while not stop_event.is_set():
         try:
@@ -133,75 +137,102 @@ async def transcription_worker(
             print(f"[TRANSCRIPT] {text}")
 
             if stop_event.is_set():
-                print("[VOICE] Execution has already finished; ignoring transcript.")
+                print("[VOICE] Demo is ending; transcript ignored.")
                 return
 
-            if is_cancellation_command(text):
-                new_intent = await state.update(text)
+            cancellation = is_cancellation_command(text)
 
-                print(
-                    f"[INTERRUPT] Cancellation recognized. "
-                    f"Intent version: {new_intent.version}"
-                )
+            # Updating state immediately makes the currently executing
+            # plan stale before the orchestrator processes the queue.
+            new_intent = await state.update(text)
 
-                interrupt_event.set()
-                return
+            event = InstructionEvent(
+                intent=new_intent,
+                cancellation=cancellation,
+            )
 
-            print("[VOICE] Not an explicit cancellation command; ignored.")
+            try:
+                instruction_queue.put_nowait(event)
+            except asyncio.QueueFull:
+                print("[VOICE] Instruction queue full; event dropped.")
+                continue
+
+            if cancellation:
+                print("[INTERRUPT] Cancellation event published.")
+            else:
+                print("[REPLACEMENT] New instruction published.")
 
         except Exception as exc:
             print(f"[WHISPER ERROR] {exc}")
+
+
+async def approve_replacement(result) -> bool:
+    """Show a replacement plan and request explicit human approval."""
+
+    print("\n[APPROVAL] New instruction interpreted.")
+    print(f"[INTENT] {result.plan.intent}")
+
+    print("[PROPOSED ACTIONS]")
+    for index, action in enumerate(result.plan.actions, 1):
+        print(f"{index}. {action.type}: {action.value}")
+
+    approval = await asyncio.to_thread(
+        input,
+        "\nApprove replacement? Type YES: ",
+    )
+
+    return approval.strip() == "YES"
 
 
 async def main():
     state = IntentState()
     engine = IntentEngine(OllamaClient(), state)
 
-    initial_text = (
-        "Open Google Chrome and search for Python tutorials"
-    )
+    initial_text = "Open Google Chrome and search for Python tutorials"
 
-    print("SkyDive: Voice-triggered interruption demo")
+    print("SkyDive: Live voice cancellation and replacement demo")
     print("\n[STEP 1] Preparing initial instruction...")
 
     intent = await state.update(initial_text)
-    result = await engine.interpret(intent)
+    initial_result = await engine.interpret(intent)
 
-    if result is None:
+    if initial_result is None:
         print("[ERROR] Initial instruction became outdated.")
         return
 
-    print("\n[STEP 2] Proposed actions:")
-
-    for index, action in enumerate(result.plan.actions, 1):
+    print("\n[STEP 2] Proposed initial actions:")
+    for index, action in enumerate(initial_result.plan.actions, 1):
         print(f"{index}. {action.type}: {action.value}")
 
-    approval = input(
-        "\nApprove these actions? Type YES: "
-    ).strip()
+    approval = input("\nApprove initial actions? Type YES: ").strip()
 
     if approval != "YES":
-        print("[CANCELLED] User did not approve execution.")
+        print("[CANCELLED] Initial plan was not approved.")
         return
 
-    if not state.is_current(result.version):
+    if not state.is_current(initial_result.version):
         print("[CANCELLED] Initial instruction is outdated.")
         return
 
-    audio_queue = asyncio.Queue(maxsize=1)
+    audio_queue = asyncio.Queue(maxsize=2)
+    instruction_queue = asyncio.Queue(maxsize=5)
     stop_event = asyncio.Event()
-    interrupt_event = asyncio.Event()
 
     transcriber = WhisperCppTranscriber(
         threads=4,
         timeout_seconds=30,
     )
 
+    # The delay makes it easier to test interruption. Actions still
+    # require approval, and an action already in progress cannot be undone.
     executor = SlowDemoExecutor(dry_run=False)
 
-    print("\n[STEP 3] Starting microphone and execution.")
-    print("Speak clearly and say: Cancel the current task.")
-    print("The first action may already complete; the next should be stopped.")
+    print("\n[STEP 3] Starting live voice and execution.")
+    print("\nTry saying:")
+    print("  'Actually, search for computer-use AI agents.'")
+    print("Or:")
+    print("  'Cancel the current task.'")
+    print("\nThe replacement plan will require a separate YES approval.")
 
     capture_task = asyncio.create_task(
         capture_utterances(audio_queue, stop_event)
@@ -212,35 +243,20 @@ async def main():
             audio_queue,
             transcriber,
             state,
-            interrupt_event,
+            instruction_queue,
             stop_event,
         )
     )
 
-    execution_task = asyncio.create_task(
-        executor.execute_async(
-            result.plan,
-            approved=True,
-            is_current=lambda: state.is_current(result.version),
-        )
-    )
-
-    interrupt_wait_task = asyncio.create_task(
-        interrupt_event.wait()
-    )
-
     try:
-        await asyncio.wait(
-            {execution_task, interrupt_wait_task},
-            return_when=asyncio.FIRST_COMPLETED,
+        outcomes = await run_replacement_loop(
+            initial_result=initial_result,
+            instruction_queue=instruction_queue,
+            state=state,
+            engine=engine,
+            executor=executor,
+            approve=approve_replacement,
         )
-
-        if interrupt_event.is_set():
-            print("\n[INTERRUPT] Old execution plan marked as outdated.")
-        else:
-            print("\n[INFO] Execution finished before a voice interruption.")
-
-        outcomes = await execution_task
 
     finally:
         stop_event.set()
@@ -251,7 +267,6 @@ async def main():
             return_exceptions=True,
         )
 
-        # Let an already-running transcription finish cleanly.
         try:
             await asyncio.wait_for(worker_task, timeout=32)
         except asyncio.TimeoutError:
@@ -261,26 +276,13 @@ async def main():
                 return_exceptions=True,
             )
 
-        if not interrupt_wait_task.done():
-            interrupt_wait_task.cancel()
-
-        await asyncio.gather(
-            interrupt_wait_task,
-            return_exceptions=True,
-        )
-
     print("\n--- Execution results ---")
 
     for outcome in outcomes:
         status = "SUCCESS" if outcome.success else "STOPPED/FAILED"
         print(f"[{status}] {outcome.message}")
 
-    if state.is_current(result.version):
-        print("\n[RESULT] Original plan finished without interruption.")
-    else:
-        print("\n[RESULT] Original plan was superseded by voice input.")
-
-    print("[OK] Voice interruption demo finished.")
+    print("\n[OK] Voice cancellation/replacement demo finished.")
 
 
 if __name__ == "__main__":

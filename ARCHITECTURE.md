@@ -151,6 +151,7 @@ The parser rejects unsupported or malformed actions instead of passing arbitrary
 **Files:**
 - `app/execution/action_executor.py`
 - `app/execution/approval_demo.py`
+- `app/execution/replacement_orchestrator.py`
 
 The executor supports two execution modes:
 
@@ -160,6 +161,11 @@ The executor supports two execution modes:
 The current implementation uses macOS commands to open an allowlisted browser application and open a Google search URL.
 
 The asynchronous executor checks whether the plan is still current before each action. If a newer instruction supersedes the plan, execution stops before the next action.
+
+The executor also prepares action sequences before execution:
+- A search action already opens Google Chrome, so a redundant Chrome-launch action is removed.
+- A plan combining a search with a conflicting browser launch, such as Safari, is rejected.
+- Unsupported or conflicting combinations are not silently reordered.
 
 An action already launched by the operating system may still finish; the prototype cannot undo an action that has already started.
 
@@ -175,24 +181,50 @@ This provides basic visual feedback after an action.
 
 **Important limitation:** A visual change does not prove that the requested task succeeded. Semantic verification would require understanding the resulting UI state or page content.
 
-## 4. Voice-Triggered Cancellation Flow
+## 4. Voice-Triggered Cancellation and Instruction Replacement
 
-The voice interruption demonstration connects microphone capture, VAD, local transcription, intent versioning, and asynchronous execution.
+**Files:**
+- `app/execution/voice_interruption_demo.py`
+- `app/execution/replacement_orchestrator.py`
+- `app/intelligence/intent_state.py`
+- `app/intelligence/intent_engine.py`
 
-The flow is:
+The integrated voice demonstration supports both cancellation and replacement instructions while an approved plan is executing.
+
+### 4.1 Cancellation
+
+The cancellation flow is:
 
 1. The user approves an initial action plan.
-2. The microphone listener continues capturing audio while execution is in progress.
+2. The microphone listener continues capturing audio during execution.
 3. VAD identifies a completed utterance.
-4. A background transcription worker transcribes the utterance locally.
-5. Explicit cancellation phrases such as "stop", "cancel", or "abort" are recognized.
-6. The intent state version increments.
-7. The previous plan becomes stale.
-8. The executor checks the version before its next action and stops if the plan is outdated.
+4. A background worker transcribes the utterance using local whisper.cpp.
+5. Recognized cancellation phrases, including "stop", "cancel", "abort", and "nevermind", update the intent state.
+6. The intent version increments, invalidating the current plan.
+7. The executor checks the version before its next action and stops if the plan is outdated.
 
-A successful demonstration showed the browser-opening action completing while the subsequent search action was stopped after a spoken cancellation.
+### 4.2 Replacement instructions
 
-**Current limitation:** The demonstration handles cancellation, not full interpretation and execution of a replacement instruction while the previous task is running. Speech recognition errors and bounded-queue overflow are also possible.
+When the user speaks a new instruction instead of a cancellation:
+
+1. The transcription worker publishes the new instruction and updates the versioned intent state.
+2. The currently executing plan becomes stale.
+3. The executor stops before starting another action from that plan.
+4. The replacement orchestrator receives the instruction event.
+5. The intent engine asks the local LLM to interpret the replacement instruction.
+6. The new plan is validated and displayed for explicit user approval.
+7. The orchestrator checks that the replacement is still current.
+8. Only then does it execute the approved replacement plan.
+
+The replacement orchestrator coordinates execution and incoming instruction events so that an executing task can be superseded without automatically executing an unapproved replacement.
+
+### 4.3 Execution boundary
+
+Intent versioning prevents stale actions from starting after a newer instruction is accepted. However, an action already running in an operating-system subprocess may finish. The prototype does not guarantee rollback or termination of an action already underway.
+
+A live demonstration successfully replaced an initial browser-search instruction with a new search instruction. The old plan was invalidated, the replacement was interpreted, approval was requested again, and the replacement plan executed.
+
+**Current limitations:** Speech recognition can misinterpret instructions. VAD thresholds may affect utterance detection. Bounded queues can drop audio when overloaded. Replacement latency has not been established as a guaranteed real-time metric.
 
 ## 5. Concurrency and Latency Considerations
 
@@ -246,14 +278,13 @@ Potential next development steps:
 1. Add semantic screen understanding and UI element identification.
 2. Add safe mouse and keyboard interaction with explicit action boundaries.
 3. Verify task completion using UI state rather than pixel changes alone.
-4. Support replacement instructions during active execution.
-5. Improve VAD and handling of overlapping or noisy speech.
-6. Add queue-overflow metrics and more robust interruption tests.
-7. Benchmark end-to-end latency, model inference time, transcription time, and interruption response time.
-8. Compare the asynchronous architecture against a sequential screenshot–inference–action baseline.
+4. Improve VAD and handling of overlapping or noisy speech.
+5. Add queue-overflow metrics and more robust interruption tests.
+6. Benchmark end-to-end latency, model inference time, transcription time, and interruption response time.
+7. Compare the asynchronous architecture against a sequential screenshot–inference–action baseline.
 
 ## 9. Summary
 
-SkyDive demonstrates a local-first architecture for voice-driven computer interaction, with concurrent input capture, local speech transcription, structured intent interpretation, human-approved execution, visual change detection, and interruption-aware action scheduling.
+SkyDive demonstrates a local-first architecture for voice-driven computer interaction, with concurrent input capture, local speech transcription, structured intent interpretation, human-approved execution, visual change detection, and voice-triggered cancellation and replacement of stale action plans.
 
 Its central design principle is that a new instruction must be able to invalidate an older plan before that plan continues executing.

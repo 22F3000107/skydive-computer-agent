@@ -9,10 +9,10 @@ class TestExecutorInterruption(unittest.IsolatedAsyncioTestCase):
     async def test_stale_plan_stops_before_next_action(self):
         plan = parse_action_plan("""
         {
-            "intent": "Open Chrome and search Python tutorials",
+            "intent": "Open Chrome and Safari",
             "actions": [
                 {"type": "open_application", "application": "Google Chrome"},
-                {"type": "search", "query": "Python tutorials"}
+                {"type": "open_application", "application": "Safari"}
             ]
         }
         """)

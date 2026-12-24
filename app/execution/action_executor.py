@@ -1,3 +1,4 @@
+
 """Safely execute approved actions with optional stale-intent protection."""
 from __future__ import annotations
 
@@ -20,6 +21,42 @@ class ActionExecutor:
     def __init__(self, dry_run: bool = True):
         self.dry_run = dry_run
 
+    def _prepare_actions(
+        self,
+        plan: ActionPlan,
+    ) -> tuple[list[ProposedAction], str | None]:
+        """Avoid redundant Chrome launches and reject browser conflicts."""
+        has_search = any(
+            action.type == "search" for action in plan.actions
+        )
+
+        if not has_search:
+            return list(plan.actions), None
+
+        applications = [
+            action.value
+            for action in plan.actions
+            if action.type == "open_application"
+        ]
+
+        if any(app != "Google Chrome" for app in applications):
+            return [], (
+                "Conflicting browser actions: search currently uses "
+                "Google Chrome. Choose Chrome or remove the search action."
+            )
+
+        # Search itself opens Google Chrome with the requested URL.
+        actions = [
+            action
+            for action in plan.actions
+            if not (
+                action.type == "open_application"
+                and action.value == "Google Chrome"
+            )
+        ]
+
+        return actions, None
+
     def execute(
         self,
         plan: ActionPlan,
@@ -34,7 +71,21 @@ class ActionExecutor:
                 )
             ]
 
-        return [self._execute_action(action) for action in plan.actions]
+        actions, error = self._prepare_actions(plan)
+
+        if error:
+            return [ExecutionResult(False, error)]
+
+        results = []
+
+        for action in actions:
+            result = self._execute_action(action)
+            results.append(result)
+
+            if not result.success:
+                break
+
+        return results
 
     async def execute_async(
         self,
@@ -55,9 +106,14 @@ class ActionExecutor:
                 )
             ]
 
+        actions, error = self._prepare_actions(plan)
+
+        if error:
+            return [ExecutionResult(False, error)]
+
         results = []
 
-        for action in plan.actions:
+        for action in actions:
             if not is_current():
                 results.append(
                     ExecutionResult(
