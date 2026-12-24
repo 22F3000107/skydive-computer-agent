@@ -214,3 +214,85 @@ Further evaluation should measure:
 - Success rate across a fixed set of repeatable tasks.
 - Real screen-capture throughput under different workloads.
 - End-to-end comparison of sequential and concurrent AI-agent workflows using identical tasks and inputs.
+
+## 11. Real macOS Screen Capture: RGB vs BGRA Optimization
+
+A capture-path optimization was evaluated on the MacBook Air M1.
+The original RGB path converted every captured frame to RGB and copied
+the full-resolution image before change detection.
+
+The optimized observer captures BGRA frames, performs change detection
+directly on BGRA input, and converts to RGB only when a changed frame
+needs to be published to the latest-frame mailbox.
+
+### Single-run comparison
+
+Both measurements used a 20 FPS target and a 20-second capture window.
+
+| Measurement | Original RGB | Optimized BGRA |
+|---|---:|---:|
+| Elapsed time | 20.04 s | 20.03 s |
+| Frames captured | 355 | 380 |
+| Actual capture rate | 17.72 FPS | 18.97 FPS |
+| Changed frames published | 84 | 113 |
+| Unchanged frames filtered | 271 | 267 |
+| mss.grab() P50 | 39.117 ms | 39.457 ms |
+| mss.grab() P95 | 55.819 ms | 49.237 ms |
+| Frame conversion/acquisition P50 | 11.468 ms | 0.195 ms |
+| Change detection P50 | 1.486 ms | 1.559 ms |
+| Mailbox publication P50 | 0.154 ms | 0.138 ms |
+
+For the RGB pipeline, conversion includes channel reordering and a
+full-resolution copy on every frame.
+
+For the BGRA pipeline, array acquisition does not perform that RGB
+conversion. BGRA-to-RGB conversion occurs only for changed frames.
+
+The BGRA-to-RGB conversion P50 was 0.388 ms across the 113 changed
+frames in the optimized run.
+
+### Interpretation
+
+The optimized implementation avoids unnecessary full-resolution RGB
+conversion for unchanged frames. In the measured run, 267 of 380
+captured frames did not require RGB conversion.
+
+The observed throughput was 18.97 FPS for BGRA and 17.72 FPS for RGB.
+This is a preliminary single-run comparison, not a controlled or
+statistically significant throughput improvement. Screen activity
+and system load were not identical between runs.
+
+The measured mss.grab() P50 remained approximately 39 ms in both
+runs and is the largest measured capture-stage cost.
+
+### Optimized observer integration check
+
+A separate 12-second observer test reported:
+
+| Measurement | Observed result |
+|---|---:|
+| Frames observed | 60 |
+| Changed frames published | 15 |
+| Observed capture rate | 4.98 FPS |
+| Last publication time | 0.936 ms |
+| Latest frame shape | 1080 x 1920 x 3 |
+| Latest mailbox version | 15 |
+
+The three-channel output confirms that the optimized internal BGRA
+capture path preserves RGB-compatible frames for downstream consumers.
+
+### Automated validation
+
+The test suite passed 23 tests, including three BGRA-specific tests:
+RGB/BGRA equivalence, identical BGRA frame filtering, and modified
+BGRA frame detection.
+
+### Limitations
+
+These measurements cover screen capture, frame conversion,
+change detection, and mailbox publication. They do not establish
+faster LLM inference or lower end-to-end instruction-to-action latency.
+
+The comparison uses one run per pipeline. Repeated controlled trials
+with identical screen activity are needed before claiming a reliable
+throughput improvement.
