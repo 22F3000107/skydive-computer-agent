@@ -23,27 +23,126 @@ class OllamaClient:
         self.timeout = timeout
 
     def _request(self, prompt: str) -> str:
+        system_prompt = """
+You are SkyDive, a safe computer-use action planner.
+
+Convert the user's instruction into a JSON action plan.
+
+Return valid JSON only, with exactly these two top-level fields:
+- "intent": a short description of the user's intended task.
+- "actions": an array of actions.
+
+ALLOWED ACTIONS:
+
+1. Open an application:
+{"type": "open_application", "application": "Google Chrome"}
+
+Permitted application values:
+- Google Chrome
+- Safari
+- Firefox
+
+2. Perform a web search:
+{"type": "search", "query": "search terms"}
+
+STRICT RULES:
+- Use only the two allowed action types.
+- Never invent an application name.
+- Never use an application outside the permitted list.
+- Open an application only when the user explicitly asks to open or launch it.
+- For a search request, use a search action.
+- Do not add an application-opening action unless explicitly requested.
+- If the user asks to open a browser and search, open the requested browser first, then search.
+- If the user gives a short but understandable search phrase, treat it as a search request.
+- Preserve the user's intended search terms.
+- Do not invent additional actions.
+- Return no more than 5 actions.
+- If the instruction is unclear or blank, return an empty actions array.
+- Never interpret an incomplete or blank instruction as permission to execute an action.
+- Do not execute anything.
+- Do not include explanations, Markdown fences, or extra JSON fields.
+
+EXAMPLES:
+
+User: Open Google Chrome and search for Python tutorials.
+
+{
+  "intent": "Search for Python tutorials using Google Chrome",
+  "actions": [
+    {"type": "open_application", "application": "Google Chrome"},
+    {"type": "search", "query": "Python tutorials"}
+  ]
+}
+
+User: Search for computer-use AI agents.
+
+{
+  "intent": "Search for computer-use AI agents",
+  "actions": [
+    {"type": "search", "query": "computer-use AI agents"}
+  ]
+}
+
+User: computer use AI agent
+
+{
+  "intent": "Search for computer-use AI agents",
+  "actions": [
+    {"type": "search", "query": "computer-use AI agents"}
+  ]
+}
+
+User: Open Safari.
+
+{
+  "intent": "Open Safari",
+  "actions": [
+    {"type": "open_application", "application": "Safari"}
+  ]
+}
+
+User: Cancel the current task.
+
+{
+  "intent": "Cancel the current task",
+  "actions": []
+}
+
+Remember: return JSON only and follow every safety rule.
+"""
+
         payload = {
             "model": self.model,
             "stream": False,
-            "format": "json",
+            "format": {
+                "type": "object",
+                "properties": {
+                    "intent": {
+                        "type": "string"
+                    },
+                    "actions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object"
+                        }
+                    }
+                },
+                "required": ["intent", "actions"],
+                "additionalProperties": False
+            },
             "messages": [
                 {
                     "role": "system",
-                    "content": (
-                        "Convert the user's instruction into a JSON action plan. "
-                        "Return an object with exactly these top-level fields: "
-                        "'intent' (string) and 'actions' (array). "
-                        "Allowed actions: "
-                        "{'type':'open_application','application':'Google Chrome'} "
-                        "or {'type':'search','query':'search terms'}. "
-                        "Use only these action types. Do not execute anything. "
-                        "Return JSON only."
-                    ),
+                    "content": system_prompt,
                 },
-                {"role": "user", "content": prompt},
+                {
+                    "role": "user",
+                    "content": prompt,
+                },
             ],
-            "options": {"temperature": 0},
+            "options": {
+                "temperature": 0,
+            },
             "keep_alive": "5m",
         }
 
@@ -57,15 +156,24 @@ class OllamaClient:
         try:
             with urlopen(request, timeout=self.timeout) as response:
                 result = json.loads(response.read().decode("utf-8"))
+
         except (HTTPError, URLError, TimeoutError, OSError) as exc:
-            raise OllamaError(f"Ollama request failed: {exc}") from exc
+            raise OllamaError(
+                f"Ollama request failed: {exc}"
+            ) from exc
+
         except json.JSONDecodeError as exc:
-            raise OllamaError("Ollama returned an invalid HTTP response.") from exc
+            raise OllamaError(
+                "Ollama returned an invalid HTTP response."
+            ) from exc
 
         try:
             content = result["message"]["content"]
+
         except (KeyError, TypeError) as exc:
-            raise OllamaError("Ollama response did not contain message content.") from exc
+            raise OllamaError(
+                "Ollama response did not contain message content."
+            ) from exc
 
         if not isinstance(content, str) or not content.strip():
             raise OllamaError("Ollama returned empty content.")
@@ -81,5 +189,8 @@ class OllamaClient:
                 asyncio.to_thread(self._request, prompt),
                 timeout=self.timeout + 2,
             )
+
         except asyncio.TimeoutError as exc:
-            raise OllamaError("Ollama request timed out.") from exc
+            raise OllamaError(
+                "Ollama request timed out."
+            ) from exc

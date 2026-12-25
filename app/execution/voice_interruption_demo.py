@@ -221,6 +221,7 @@ async def main():
     transcriber = WhisperCppTranscriber(
         threads=4,
         timeout_seconds=30,
+        server_url="http://127.0.0.1:8080",
     )
 
     # The delay makes it easier to test interruption. Actions still

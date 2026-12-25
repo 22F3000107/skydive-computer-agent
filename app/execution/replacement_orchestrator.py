@@ -11,6 +11,7 @@ from app.execution.action_executor import (
     ActionExecutor,
     ExecutionResult,
 )
+from app.intelligence.action_parser import ActionParseError
 from app.intelligence.intent_engine import (
     IntentEngine,
     InterpretedIntent,
@@ -50,7 +51,12 @@ async def run_replacement_loop(
                 print("[INTERRUPT] Task cancelled.")
                 return all_results
 
-            current_result = await engine.interpret(event.intent)
+            try:
+                current_result = await engine.interpret(event.intent)
+            except ActionParseError as exc:
+                print(f"[REPLAN] Invalid action plan rejected: {exc}")
+                current_result = None
+                continue
 
             if current_result is None:
                 print("[REPLAN] Instruction was superseded.")
@@ -100,7 +106,12 @@ async def run_replacement_loop(
                 f"{event.intent.text}"
             )
 
-            replacement = await engine.interpret(event.intent)
+            try:
+                replacement = await engine.interpret(event.intent)
+            except ActionParseError as exc:
+                print(f"[REPLAN] Invalid action plan rejected: {exc}")
+                current_result = None
+                continue
 
             if replacement is None:
                 print("[REPLAN] New instruction was superseded.")

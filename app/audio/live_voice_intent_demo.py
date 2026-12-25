@@ -25,6 +25,7 @@ async def main(duration_seconds: float = 60.0):
     transcriber = WhisperCppTranscriber(
         threads=4,
         timeout_seconds=30,
+        server_url="http://127.0.0.1:8080",
     )
 
     intent_state = IntentState()
