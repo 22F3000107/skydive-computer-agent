@@ -69,11 +69,9 @@ def is_usable_transcript(text: str) -> bool:
 class SlowDemoExecutor(ActionExecutor):
     """Add a delay so voice instructions can arrive during execution."""
 
-    def _execute_action(self, action, *args, **kwargs):
+    async def _before_action(self, action):
         print(f"[DEMO] Waiting before action: {action.type}")
-        time.sleep(25)
-        return super()._execute_action(action, *args, **kwargs)
-
+        await asyncio.sleep(25)
 
 async def capture_utterances(
     audio_queue: asyncio.Queue,

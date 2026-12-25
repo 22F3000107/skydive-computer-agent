@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 
 from app.execution.action_executor import ActionExecutor, ExecutionResult
@@ -44,6 +45,44 @@ class TestExecutorInterruption(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(executed, ["open_application"])
         self.assertEqual(len(results), 2)
         self.assertIn("outdated", results[-1].message.lower())
+
+    async def test_replacement_during_pre_action_hook_prevents_execution(self):
+        plan = parse_action_plan("""
+        {
+            "intent": "Search Python tutorials",
+            "actions": [
+                {"type": "search", "query": "Python tutorials"}
+            ]
+        }
+        """)
+
+        executor = ActionExecutor(dry_run=True)
+        current = True
+        executed = []
+
+        async def simulate_replacement(action):
+            nonlocal current
+            # Simulate a new voice instruction during the delay.
+            await asyncio.sleep(0)
+            current = False
+
+        def fake_execute(action):
+            executed.append(action.type)
+            return ExecutionResult(True, "Action executed")
+
+        executor._before_action = simulate_replacement
+        executor._execute_action = fake_execute
+
+        results = await executor.execute_async(
+            plan,
+            approved=True,
+            is_current=lambda: current,
+        )
+
+        self.assertEqual(executed, [])
+        self.assertEqual(len(results), 1)
+        self.assertFalse(results[0].success)
+        self.assertIn("outdated", results[0].message.lower())
 
     async def test_async_executor_requires_approval(self):
         plan = parse_action_plan("""

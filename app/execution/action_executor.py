@@ -1,4 +1,3 @@
-
 """Safely execute approved actions with optional stale-intent protection."""
 from __future__ import annotations
 
@@ -87,6 +86,10 @@ class ActionExecutor:
 
         return results
 
+    async def _before_action(self, action: ProposedAction) -> None:
+        """Asynchronous hook before an action starts."""
+        return None
+
     async def execute_async(
         self,
         plan: ActionPlan,
@@ -95,7 +98,7 @@ class ActionExecutor:
     ) -> list[ExecutionResult]:
         """Execute actions without blocking the event loop.
 
-        Check intent freshness immediately before each action.
+        Check intent freshness before and after the pre-action hook.
         An action already launched cannot necessarily be undone.
         """
         if not approved:
@@ -114,6 +117,18 @@ class ActionExecutor:
         results = []
 
         for action in actions:
+            if not is_current():
+                results.append(
+                    ExecutionResult(
+                        False,
+                        "Execution stopped: instruction became outdated.",
+                    )
+                )
+                break
+
+            await self._before_action(action)
+
+            # A replacement may arrive while the pre-action hook is running.
             if not is_current():
                 results.append(
                     ExecutionResult(
