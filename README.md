@@ -19,41 +19,34 @@ The project focuses on three engineering challenges:
 -   Keeping desktop actions bounded, validated, and subject to human
     approval.
 
+
 ## Key Features
 
--   **Concurrent input capture:** Independent screen and microphone
-    capture components.
--   **Latest-frame-wins processing:** Uses a one-slot mailbox to avoid
-    accumulating outdated screen frames.
--   **Visual change detection:** Uses OpenCV and downsampled grayscale
-    frames to detect screen changes.
--   **Voice activity detection:** Uses RMS-based audio analysis to
-    identify speech segments.
--   **Local speech recognition:** Uses whisper.cpp to transcribe
-    completed utterances.
--   **Local instruction interpretation:** Uses Ollama with Qwen 2.5 1.5B
-    to produce structured action plans.
--   **Versioned intent state:** New instructions invalidate previously
-    generated plans.
--   **Voice cancellation:** A user can cancel an executing task using a
-    spoken cancellation instruction.
--   **Instruction replacement:** A new spoken instruction can supersede
-    the current plan and trigger replanning.
--   **Human-in-the-loop execution:** Proposed actions require explicit
-    approval.
--   **Stale-action protection:** The executor checks whether a plan is
-    still current before starting each action.
--   **Visual change verification:** Checks whether the screen changes
-    after an action.
+- **Concurrent input capture:** Independent screen and microphone capture components.
+- **Latest-frame-wins processing:** Uses a one-slot mailbox to avoid accumulating outdated screen frames.
+- **Visual change detection:** Uses OpenCV and downsampled grayscale frames to detect screen changes.
+- **Voice activity detection:** Uses RMS-based audio analysis to identify speech segments.
+- **Utterance duration filtering:** Rejects audio segments shorter than 1.25 seconds before transcription.
+- **Local speech recognition:** Uses whisper.cpp to transcribe completed utterances.
+- **Transcript validation:** Rejects empty transcription outputs and common non-speech descriptions before updating the current intent.
+- **Local instruction interpretation:** Uses Ollama with Qwen 2.5 1.5B to produce structured action plans.
+- **Versioned intent state:** New instructions invalidate previously generated plans.
+- **Voice cancellation:** A user can cancel an executing task using a spoken cancellation instruction.
+- **Instruction replacement:** A new spoken instruction can supersede the current plan and trigger replanning.
+- **Human-in-the-loop execution:** Proposed actions require explicit approval.
+- **Stale-action protection:** The executor checks whether a plan is still current before starting each action.
+- **Visual change verification:** Checks whether the screen changes after an action.
+
+
 
 ## Architecture
 
-The prototype has separate perception components and an integrated
-voice-driven execution demonstration.
+The prototype has separate perception components and an integrated voice-driven execution demonstration.
 
-``` text
+```text
 SCREEN PERCEPTION
-─────────────────────────────────────────
+────────────────────────────────────────
+
 Screen Capture (mss)
         |
         v
@@ -62,15 +55,23 @@ Change Detection (OpenCV)
         v
 Latest-Frame Mailbox
 
+
 VOICE-DRIVEN EXECUTION
-─────────────────────────────────────────
+────────────────────────────────────────
+
 Microphone Capture (sounddevice)
         |
         v
 Voice Activity Detection (RMS)
         |
         v
+Utterance Duration Filter
+        |
+        v
 Local Transcription (whisper.cpp)
+        |
+        v
+Transcript Validation
         |
         v
 Versioned Intent State
@@ -92,11 +93,12 @@ Guarded Action Execution
 Visual Change Verification
 ```
 
-The integrated voice demonstration supports cancellation and replacement
-of instructions while an approved plan is executing.
+The integrated voice demonstration supports cancellation and replacement of instructions while an approved plan is executing.
 
-For implementation details, design decisions, and execution boundaries,
-see [ARCHITECTURE.md](ARCHITECTURE.md).
+**Architecture boundary:** Screen capture and visual change detection currently operate separately from voice-driven instruction interpretation. The prototype does not yet provide semantic screen understanding or pass grounded UI elements to the language model.
+
+For implementation details, design decisions, and execution boundaries, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
 
 ## Technology Stack
 
@@ -357,75 +359,107 @@ An action already in progress cannot necessarily be rolled back. A newer
 instruction prevents subsequent stale actions from starting; it does not
 undo an action that has already completed.
 
+
 ## Tests
 
 Run the complete test suite:
 
-``` bash
+```bash
 python -m unittest discover -s tests -v
 ```
 
 Run a syntax compilation check:
 
-``` bash
+```bash
 python -m compileall -q app benchmarks tests
 ```
 
 Check patch formatting:
 
-``` bash
+```bash
 git diff --check
 ```
 
-The test suite covers capture and change detection, intent state, action
-parsing, execution approval, stale-plan interruption, replacement
-orchestration, and related components.
+The latest verified development test run passed **32 tests**.
+
+The test suite covers:
+
+- Screen capture and frame-change detection.
+- Voice activity detection.
+- Transcript validation and cancellation commands.
+- Structured action parsing and validation.
+- Execution approval.
+- Intent interruption and stale-plan rejection.
+- Stopping execution between actions.
+- Replacement instruction orchestration.
+
+Rerun the test suite before final submission to verify the current repository state.
+
 
 ## Benchmarks
 
-Measured observations and experimental comparisons are documented in
-[BENCHMARKS.md](BENCHMARKS.md).
+Measured observations and experimental comparisons are documented in [BENCHMARKS.md](BENCHMARKS.md).
 
 The benchmark document distinguishes between:
 
--   Directly measured component timings.
--   Single-run observations.
--   Synthetic pipeline comparisons.
--   Integrated demonstration observations.
+- Directly measured component timings.
+- Single-run observations.
+- Synthetic pipeline comparisons.
+- Real-screen capture experiments.
+- Integrated demonstration observations.
 
-Synthetic pipeline measurements should not be interpreted as end-to-end
-agent latency or proof of sub-second task completion.
+### Real-screen sequential-versus-concurrent experiment
+
+A controlled experiment compared sequential and concurrent frame processing using a real screen-capture source, three trials, a 10-second capture window, and a simulated 500 ms processing delay.
+
+| Measurement | Sequential | Concurrent |
+|---|---:|---:|
+| Median capture rate | 1.70 FPS | 9.90 FPS |
+| Median processing rate | 1.70 FPS | 1.97 FPS |
+| Intermediate frames skipped | 0 | 78 |
+
+The concurrent implementation captured approximately 5.8 times as many frames during the configured capture window.
+
+This demonstrates the benefit of independent capture and latest-frame-wins processing: the capture component continues observing the screen while the consumer processes frames without building up a backlog.
+
+**Important qualifications:**
+
+- Processing throughput remained around 2 FPS.
+- The experiment used simulated processing delay, not actual LLM inference.
+- It does not establish faster model inference or sub-second end-to-end task completion.
+- The results are specific to the tested hardware and configuration.
+
+The separate synthetic pipeline experiment and component-level measurements are also documented in [BENCHMARKS.md](BENCHMARKS.md).
+
 
 ## Current Limitations
 
-SkyDive is a working prototype, not a general-purpose autonomous desktop
-agent.
+SkyDive is a working prototype, not a general-purpose autonomous desktop agent.
 
--   Screen understanding currently uses pixel-level change detection
-    rather than semantic visual reasoning or OCR.
--   Voice activity detection uses RMS thresholds rather than a neural
-    VAD model.
--   Speech recognition operates on completed utterances; streaming
-    partial transcription is not implemented.
--   Desktop actions are limited to launching allowlisted browsers and
-    opening Google searches.
--   Visual verification detects screen changes; it does not establish
-    that the intended task succeeded.
--   An action already underway cannot always be interrupted or rolled
-    back.
--   End-to-end sub-second responsiveness has not been established.
--   The sequential-versus-concurrent pipeline comparison is synthetic,
-    not a complete real-world agent benchmark.
+- **No semantic screen understanding:** Screen observation currently uses pixel-level change detection rather than OCR, UI element recognition, or visual reasoning.
+- **Separate perception and execution:** Screen observation is not yet semantically integrated into voice-driven instruction planning.
+- **Basic voice activity detection:** RMS thresholds are used instead of a neural VAD model.
+- **Completed-utterance transcription:** Speech recognition operates on completed utterances; streaming partial transcription is not implemented.
+- **Basic transcript filtering:** Empty outputs and common non-speech descriptions are rejected, but robust speech-confidence classification is not implemented.
+- **Limited desktop actions:** The executor supports launching allowlisted browsers and opening Google searches, not general mouse and keyboard interaction.
+- **Limited visual verification:** Pixel changes are detected, but they do not establish whether the intended task succeeded.
+- **Cancellation boundaries:** An action already underway cannot always be interrupted or rolled back. New instructions prevent subsequent stale actions from starting.
+- **Latency not established:** End-to-end sub-second responsiveness has not been demonstrated.
+- **Benchmark limitations:** The real-screen capture experiment uses simulated processing delay rather than actual LLM inference. The synthetic pipeline experiment is also not a complete real-world agent benchmark.
+
 
 ## Future Improvements
 
--   Semantic screen understanding using OCR and vision models.
--   General keyboard and mouse interaction with stronger safety
-    controls.
--   Streaming speech recognition and improved voice activity detection.
--   More robust action cancellation and recovery.
--   Semantic task-success verification.
--   Broader, reproducible end-to-end latency benchmarks.
+- Semantic screen understanding using OCR and vision models.
+- Integration of grounded visual context into instruction planning.
+- General keyboard and mouse interaction with stronger safety controls.
+- Streaming speech recognition and improved voice activity detection.
+- Confidence-aware transcript validation.
+- More robust action cancellation, recovery, and interruption handling.
+- Semantic task-success verification.
+- Broader, reproducible end-to-end latency benchmarks.
+- Sequential-versus-concurrent comparisons using identical workloads and actual model inference.
+
 
 ## Repository Structure
 
@@ -475,6 +509,7 @@ skydive-computer-agent/
 │   ├── test_intelligence.py
 │   ├── test_intent_interruption.py
 │   ├── test_replacement_orchestrator.py
+│   ├── test_transcript_validation.py
 │   └── test_vad.py
 ├── models/
 │   └── whisper/             # Local model; not committed

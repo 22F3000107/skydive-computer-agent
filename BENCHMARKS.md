@@ -1,12 +1,21 @@
 # Benchmarks and Evaluation
 
-This document records component-level observations, functional
-demonstrations, automated test results, and a controlled synthetic
-pipeline experiment for SkyDive.
+This document records component-level observations, functional demonstrations, automated test results, and controlled synthetic and real-screen pipeline experiments for SkyDive.
 
-Results are preliminary and machine-specific. They should not be
-interpreted as a guarantee of real-time responsiveness or end-to-end
-task completion.
+Results are preliminary and machine-specific. They should not be interpreted as a guarantee of real-time responsiveness or end-to-end task completion.
+
+The evaluation covers:
+
+- Frame-change detection, including RGB/BGRA handling.
+- Local speech transcription.
+- Visual change verification.
+- Voice-triggered cancellation and instruction replacement.
+- Intent supersession and stale-action protection.
+- Automated unit tests.
+- Synthetic sequential-versus-concurrent pipeline comparison.
+- Real macOS screen-capture sequential-versus-concurrent comparison.
+- RGB versus BGRA screen-capture optimization.
+
 
 ## 1. Evaluation Environment
 
@@ -228,35 +237,29 @@ An action already launched by the operating system may still finish. The
 prototype does not provide rollback for an action that has already
 started.
 
+
 ## 7. Automated Tests
 
 The project includes unit tests for:
 
--   Frame-change detection
--   Voice activity detection
--   Structured action parsing and validation
--   Dry-run execution and approval requirements
--   Action execution and browser/search action handling
--   Intent interruption and stale inference rejection
--   Stopping execution between actions
--   Replacement orchestration
+- Frame-change detection, including RGB/BGRA handling.
+- Voice activity detection and intent-state updates.
+- Structured action parsing and validation.
+- Dry-run execution and approval requirements.
+- Action execution and browser/search action handling.
+- Intent interruption and stale inference rejection.
+- Stopping execution between actions.
+- Replacement orchestration.
+- Transcript validation, including empty outputs and common non-speech descriptions.
 
-The latest recorded full test run during development completed with **26
-tests passed**. This is a development result; rerun the full suite
-before final submission to confirm the result for the final repository
-state.
+The latest verified full test run completed with **32 tests passed**. This is a development result; rerun the full suite before final submission to confirm the result for the final repository state.
 
 Run the suite with:
 
-``` bash
+```bash
 python -m unittest discover -s tests -v
 ```
 
-Run a syntax compilation check with:
-
-``` bash
-python -m compileall -q app benchmarks tests
-```
 
 ## 8. Controlled Synthetic Frame-Pipeline Comparison
 
@@ -327,27 +330,24 @@ sequential screenshot-to-model-to-action agent.
 Raw measurements are saved in `benchmarks/latest_frame_results.json`.
 The benchmark implementation is `benchmarks/compare_frame_pipelines.py`.
 
-## 9. Current Evaluation Summary
 
-The prototype demonstrates:
+## 9. Evaluation Summary
 
--   Concurrent screen and microphone input.
--   Basic visual-change detection.
--   Local voice transcription.
--   Local LLM-based intent interpretation.
--   Structured and allowlisted action proposals.
--   Explicit human approval before execution.
--   Basic macOS browser launch and Google search actions.
--   Visual-change verification after execution.
--   Rejection of stale model responses.
--   Voice-triggered cancellation of remaining actions.
--   Voice-triggered replacement, replanning, and fresh approval of a
-    replacement plan.
+The current implementation demonstrates:
 
-The current implementation is an early-stage, local-first prototype. It
-does not yet provide general-purpose desktop control, semantic UI
-understanding, reliable coordinate grounding, or verified task
-completion.
+- Concurrent screen and microphone capture.
+- Latest-frame-wins processing to avoid accumulating stale screen frames.
+- Local speech transcription using Whisper.cpp.
+- Minimum utterance-duration filtering and basic transcript validation to reject empty outputs and obvious non-speech descriptions.
+- Local instruction planning using Ollama and Qwen2.5 1.5B.
+- Versioned intent state to reject stale inference results.
+- Voice-triggered cancellation and instruction replacement.
+- Explicit human approval before supported actions execute.
+- Basic pixel-change verification after execution.
+- Synthetic and real-screen experiments showing the difference between sequential and concurrent capture pipelines.
+
+These results demonstrate working components and controlled pipeline behavior, not a fully autonomous desktop agent with proven sub-second end-to-end response time.
+
 
 ## 10. Future Benchmarking Work
 
@@ -433,9 +433,9 @@ capture path preserves RGB-compatible frames for downstream consumers.
 
 ### Automated validation
 
-The latest recorded full test suite passed 27 tests, including the
-BGRA-specific tests for RGB/BGRA equivalence, identical BGRA frame
-filtering, and modified BGRA frame detection.
+
+At the time of this optimization run, the full test suite passed 27 tests, including the BGRA-specific tests for RGB/BGRA equivalence, identical BGRA frame filtering, and modified BGRA frame detection. The current suite has since expanded to 32 tests (see Section 7).
+
 
 ### Limitations
 
@@ -488,10 +488,10 @@ compared with 1.70 FPS for the sequential pipeline under the same
 configured processing delay. This is approximately 5.8 times the
 sequential capture rate.
 
-The sequential pipeline captured only after each simulated processing
-step completed. The concurrent pipeline continued capturing while
-processing was in progress and skipped 78 intermediate frames per trial
-in favor of newer frames.
+
+The sequential pipeline captured only after each simulated processing step completed. The concurrent pipeline continued capturing while processing was in progress. It skipped a median of 78 intermediate frames across the three trials in favor of newer frames.
+
+
 
 Processing throughput remained close to 2 FPS in both modes, consistent
 with the simulated 500 ms processing delay.
