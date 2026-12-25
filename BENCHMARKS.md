@@ -446,3 +446,72 @@ inference or lower end-to-end instruction-to-action latency.
 The comparison uses one run per pipeline. Repeated controlled trials
 with identical screen activity are needed before claiming a reliable
 throughput improvement.
+
+## 12. Real macOS Screen Capture: Sequential vs Concurrent Pipeline
+
+A repeated experiment compared sequential processing with the concurrent
+latest-frame-wins architecture using the actual macOS screen capture
+implementation (`mss`).
+
+### Experimental setup
+
+| Parameter | Configuration |
+|---|---:|
+| Device | MacBook Air, Apple M1, 8 GB |
+| Capture target | 10 FPS |
+| Capture window | 10 seconds |
+| Simulated processing delay | 500 ms per frame |
+| Trials | 3 |
+| Frame source | Actual macOS screen |
+| Concurrent buffer | Single-slot latest-frame mailbox |
+
+The sequential pipeline captures a frame and waits for processing to
+finish before capturing another. The concurrent pipeline captures
+independently while a consumer processes the newest available frame.
+
+### Median results across three trials
+
+| Measurement | Sequential | Concurrent latest-frame |
+|---|---:|---:|
+| Frames captured | 17 | 99 |
+| Frames processed | 17 | 21 |
+| Frames skipped | 0 | 78 |
+| Capture FPS | 1.70 | 9.90 |
+| Processing FPS | 1.70 | 1.97 |
+| Completion age P50 | 501.48 ms | 509.01 ms |
+| Completion age P95 | 501.96 ms | 525.96 ms |
+
+### Interpretation
+
+The concurrent pipeline sustained approximately 9.90 FPS capture,
+compared with 1.70 FPS for the sequential pipeline under the same
+configured processing delay. This is approximately 5.8 times the
+sequential capture rate.
+
+The sequential pipeline captured only after each simulated processing
+step completed. The concurrent pipeline continued capturing while
+processing was in progress and skipped 78 intermediate frames per trial
+in favor of newer frames.
+
+Processing throughput remained close to 2 FPS in both modes, consistent
+with the simulated 500 ms processing delay.
+
+Completion-age P50 was approximately 509 ms for the concurrent pipeline
+and 501 ms for the sequential pipeline. This indicates that the
+latest-frame approach maintained fresh input without reducing the
+simulated processing time.
+
+### Limitations
+
+This experiment uses real macOS screen capture but simulated processing.
+It does not measure actual LLM inference, speech recognition, action
+execution, or end-to-end instruction-to-action latency.
+
+The concurrent trials took approximately 10.66 seconds to finish because
+the consumer was allowed to complete its final pending frame after the
+10-second capture window. Capture FPS is calculated over the configured
+capture window.
+
+These results demonstrate the capture and backpressure behavior of the
+concurrent architecture. They do not establish sub-second end-to-end
+agent responsiveness or faster model inference.
