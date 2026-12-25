@@ -12,7 +12,7 @@ class SlowMockClient:
         {
             "intent": "search",
             "actions": [
-                {"type": "search", "value": "Python tutorials"}
+                {"type": "search", "query": "Python tutorials"}
             ]
         }
         """

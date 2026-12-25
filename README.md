@@ -232,6 +232,29 @@ ls -lh models/whisper/ggml-base.en.bin
 The model is intentionally excluded from Git because it is a large
 binary file.
 
+
+### 6b. Start the persistent Whisper server
+
+Start the Whisper server in a separate terminal before running the live
+voice demos. The server listens on `127.0.0.1:8080`.
+
+```bash
+whisper-server \
+  -m models/whisper/ggml-base.en.bin \
+  --host 127.0.0.1 \
+  --port 8080 \
+  -t 4
+```
+
+Keep this server running while using `voice_interruption_demo.py` or
+`live_voice_intent_demo.py`.
+
+Using the persistent server avoids reloading the Whisper model for
+each utterance. In measured warm runs, median transcription time
+was 0.268 seconds, compared with 1.004 seconds for the warmed CLI.
+
+
+
 ### 7. Grant macOS permissions
 
 Open **System Settings → Privacy & Security**.
@@ -380,7 +403,7 @@ Check patch formatting:
 git diff --check
 ```
 
-The latest verified development test run passed **32 tests**.
+The latest verified development test run passed **33 tests**.
 
 The test suite covers:
 
@@ -499,6 +522,8 @@ skydive-computer-agent/
 │   ├── benchmark_capture_stages.py
 │   ├── benchmark_capture_stages_bgra.py
 │   ├── benchmark_real_screen.py
+│   ├── benchmark_real_concurrent_pipeline.py
+│   ├── benchmark_whisper_server.py
 │   ├── compare_frame_pipelines.py
 │   └── latest_frame_results.json
 ├── tests/

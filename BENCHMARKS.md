@@ -252,7 +252,7 @@ The project includes unit tests for:
 - Replacement orchestration.
 - Transcript validation, including empty outputs and common non-speech descriptions.
 
-The latest verified full test run completed with **32 tests passed**. This is a development result; rerun the full suite before final submission to confirm the result for the final repository state.
+The latest verified full test run completed with **33 tests passed**. This is a development result; rerun the full suite before final submission to confirm the result for the final repository state.
 
 Run the suite with:
 
@@ -434,7 +434,7 @@ capture path preserves RGB-compatible frames for downstream consumers.
 ### Automated validation
 
 
-At the time of this optimization run, the full test suite passed 27 tests, including the BGRA-specific tests for RGB/BGRA equivalence, identical BGRA frame filtering, and modified BGRA frame detection. The current suite has since expanded to 32 tests (see Section 7).
+At the time of this optimization run, the full test suite passed 27 tests, including the BGRA-specific tests for RGB/BGRA equivalence, identical BGRA frame filtering, and modified BGRA frame detection. The current suite has since expanded to 33 tests (see Section 7).
 
 
 ### Limitations
