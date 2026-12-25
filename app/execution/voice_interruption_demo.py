@@ -33,6 +33,39 @@ def is_cancellation_command(text: str) -> bool:
     return bool(re.search(pattern, text.lower()))
 
 
+def is_usable_transcript(text: str) -> bool:
+    """Reject empty audio markers and obvious non-speech descriptions."""
+    cleaned = text.strip()
+
+    if not cleaned:
+        return False
+
+    normalized = cleaned.lower().strip(" .,!?:;")
+
+    rejected_outputs = {
+        "[blank_audio]",
+        "(blank audio)",
+        "(clapping)",
+        "(whistles)",
+        "(whistling)",
+        "(air whooshing)",
+        "(dramatic music)",
+        "(ominous music)",
+        "(wind blowing)",
+        "(knocking)",
+    }
+
+    if normalized in rejected_outputs:
+        return False
+
+    # Whisper often represents non-speech sounds as short descriptions
+    # enclosed entirely in parentheses.
+    if re.fullmatch(r"\([^()]{1,80}\)", cleaned):
+        return False
+
+    return True
+
+
 class SlowDemoExecutor(ActionExecutor):
     """Add a delay so voice instructions can arrive during execution."""
 
@@ -86,12 +119,22 @@ async def capture_utterances(
             if result.ended:
                 if utterance_chunks:
                     audio = np.concatenate(utterance_chunks, axis=0)
+                    duration = len(audio) / SAMPLE_RATE
 
-                    try:
-                        audio_queue.put_nowait(audio)
-                        print("[VOICE] Utterance queued for transcription.")
-                    except asyncio.QueueFull:
-                        print("[VOICE] Queue full; utterance dropped.")
+                    if duration < 1.25:
+                        print(
+                            f"[VOICE] Short audio rejected "
+                            f"({duration:.2f}s; minimum 1.25s)."
+                        )
+                    else:
+                        try:
+                            audio_queue.put_nowait(audio)
+                            print(
+                                f"[VOICE] Utterance queued "
+                                f"({duration:.2f}s)."
+                            )
+                        except asyncio.QueueFull:
+                            print("[VOICE] Queue full; utterance dropped.")
 
                 utterance_chunks = []
                 pre_roll.clear()
@@ -130,8 +173,10 @@ async def transcription_worker(
 
             text = transcript.text.strip()
 
-            if not text:
-                print("[WHISPER] No words recognized.")
+            if not is_usable_transcript(text):
+                print(
+                    f"[WHISPER] Non-speech or empty output rejected: {text!r}"
+                )
                 continue
 
             print(f"[TRANSCRIPT] {text}")
