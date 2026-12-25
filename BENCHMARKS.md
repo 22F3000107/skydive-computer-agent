@@ -52,23 +52,66 @@ screen-capture or perception latency.
 
 ## 3. Speech Recognition
 
-Speech recognition is performed locally using whisper.cpp and the
-Whisper base.en model.
+Speech recognition is performed locally using whisper.cpp and the Whisper base.en model.
 
-  Measurement                              Observed Result
-  -------------------------------------- -----------------
-  First transcription test                  22.178 seconds
-  Subsequent warmed transcription test       1.004 seconds
+### 3.1 Initial CLI observations
 
-The first run includes model loading and initialization overhead. The
-subsequent result is one warmed-run observation, not a guaranteed
-transcription latency.
+| Measurement | Observed Result |
+|---|---:|
+| First transcription test | 22.178 seconds |
+| Subsequent warmed CLI transcription test | 1.004 seconds |
 
-A live voice test successfully transcribed an instruction to open Google
-Chrome and search for a Python tutorial.
+The first run includes model loading and initialization overhead. The subsequent result is one warmed-run observation, not a guaranteed transcription latency.
 
-Speech recognition is currently performed on completed utterances rather
-than continuously streaming partial transcripts.
+### 3.2 Persistent Whisper server benchmark
+
+A persistent whisper.cpp server was evaluated using the same recorded audio input across five consecutive transcription runs.
+
+**Evaluation configuration:**
+- Device: MacBook Air, Apple M1, 8 GB unified memory
+- Model: Whisper base.en
+- Runtime: whisper.cpp persistent server
+- Server address: `127.0.0.1:8080`
+- Threads: 4
+- Input: `recordings/voice_test.wav`
+- Trials: 5
+
+| Measurement | Observed Result |
+|---|---:|
+| Run 1 | 0.325 seconds |
+| Run 2 | 0.248 seconds |
+| Run 3 | 0.278 seconds |
+| Run 4 | 0.249 seconds |
+| Run 5 | 0.268 seconds |
+| Average | **0.274 seconds** |
+| Median | **0.268 seconds** |
+| Minimum | 0.248 seconds |
+| Maximum | 0.325 seconds |
+
+These measurements cover the transcription request using an already-running local server. They exclude microphone capture, voice activity detection, LLM planning, approval, action execution, and visual verification.
+
+The benchmark can be reproduced by starting the Whisper server and running:
+
+```bash
+whisper-server \
+  -m models/whisper/ggml-base.en.bin \
+  --host 127.0.0.1 \
+  --port 8080 \
+  -t 4
+```
+
+In a separate terminal:
+
+```bash
+PYTHONPATH=. python benchmarks/benchmark_whisper_server.py
+```
+
+The benchmark implementation is `benchmarks/benchmark_whisper_server.py`.
+
+A live voice test successfully transcribed an instruction to open Google Chrome and search for a Python tutorial.
+
+Speech recognition is currently performed on completed utterances rather than continuously streaming partial transcripts.
+
 
 ## 4. Visual Verification
 
@@ -390,7 +433,7 @@ capture path preserves RGB-compatible frames for downstream consumers.
 
 ### Automated validation
 
-The latest recorded full test suite passed 26 tests, including the
+The latest recorded full test suite passed 27 tests, including the
 BGRA-specific tests for RGB/BGRA equivalence, identical BGRA frame
 filtering, and modified BGRA frame detection.
 
